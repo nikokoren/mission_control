@@ -58,8 +58,11 @@ Trivia alone uses durable exposure history, described below.
    one booster-family card at a time (`booster`, `record`, `career`, `next`),
    one launch-stats card (`pad`, `cadence`), trivia never in slot A and stats
    there only as a fallback, crew holds slot B when there is a crew, and on the
-   X stats and trivia sit in slot C. A brief or an outcome holds slot A after
-   launch; everything else rotates with `rotation_step()`.
+   X stats and trivia sit in slot C. A qualifying mission brief holds slot A
+   before and after launch, with the outcome taking priority on failure.
+   Supporting cards and the lead card when no brief qualifies rotate with
+   `rotation_step()`. The brief uses source text after filtering stubs,
+   copied program descriptions, and known routine constellation batch copy.
 
 ## Trivia coverage
 
@@ -341,7 +344,5 @@ partial and crewed failures); decide those before building.
 
 ## Known open items
 
-- `is_placeholder` misses "Details TBD" style stubs when the description is
-  over 60 characters, so they reach the card.
 - Rotation is keyed to `hours_until`, so a launch that slips jumps backward
   through the tiers.

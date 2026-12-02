@@ -467,39 +467,75 @@ HIGH_CADENCE_PROGRAMS = (
 )
 
 
+# Common LL2 descriptions for routine constellation batches. Match the
+# whole sentence so a variant, hosted payload, or first flight survives.
+_ROUTINE_BATCH = re.compile(
+    r"(?:a batch of )?\d+ (?:starlink satellites|"
+    r"(?:low earth orbit )?(?:communication )?satellites for "
+    r"(?:the starlink mega[- ]constellation"
+    r"(?: [-–—] spacex's project for space-based internet communication system)?"
+    r"|the chinese state[- ]owned satnet constellation operated by the china satellite network group))",
+)
+_ROUTINE_CONTEXT = re.compile(
+    r"the constellation will eventually consists? of [\d,]+ satellites"
+)
+_STUB_SUFFIX = re.compile(
+    r"(?:[,;:]| +[-–—])\s*(?:details(?: are)? (?:tbd|unknown|unavailable|forthcoming)|"
+    r"details(?: are)? to be determined)[.!?]*$", re.IGNORECASE,
+)
+_SHORT_PAYLOAD = re.compile(
+    r"\b(?:satellites?|spacecraft|probes?|rovers?|landers?|capsules?|resupply|test flight)\b",
+    re.IGNORECASE,
+)
+_GENERIC_PAYLOAD = re.compile(
+    r"(?:(?:a|an|\d+) )?(?:(?:classified|unknown|commercial) )?"
+    r"(?:payloads?|satellites?|spacecraft)",
+)
+
+
+def _brief_sentences(text):
+    # Split on punctuation followed by whitespace, leaving decimals intact.
+    return re.split(r"(?<=[.!?])\s+", " ".join((text or "").split()))
+
+
+def _brief_key(text):
+    return " ".join(text.casefold().strip().rstrip(".!?").split())
+
+
+def mission_brief_source(launch, description):
+    """Keep the source's mission-specific statements before spending a slot.
+
+    Drop known filler and sentences copied from the program description.
+    Routine batch counts alone do not lead, but extra sentences about this
+    flight can. Short payload/purpose phrases can qualify on their own.
+    """
+    name = launch.get("name") or ""
+    names = {_brief_key(name), _brief_key(name.rsplit(" | ", 1)[-1])}
+    program_sentences = {
+        _brief_key(sentence)
+        for program in launch.get("program") or []
+        for sentence in _brief_sentences(program.get("description"))
+    }
+    sentences = [_STUB_SUFFIX.sub("", part) for part in _brief_sentences(description)]
+    keys = [_brief_key(part) for part in sentences]
+    routine_batch = any(_ROUTINE_BATCH.fullmatch(key) for key in keys)
+    excluded = names | program_sentences | set(PLACEHOLDER_TEXT) | {""}
+    text = " ".join(
+        part for part, key in zip(sentences, keys)
+        if key not in excluded and not _ROUTINE_BATCH.fullmatch(key)
+        and not (routine_batch and _ROUTINE_CONTEXT.fullmatch(key))
+        and not _GENERIC_PAYLOAD.fullmatch(key)
+    )
+    if is_placeholder(text, name):
+        # The old 25-character floor rejects concise but specific source
+        # text, such as a named satellite plus its payload type.
+        if not (_SHORT_PAYLOAD.search(text) and len(text.split()) >= 3):
+            return None
+    return text
+
+
 def is_boilerplate(launch, description):
-    """
-    True when the description is really about the programme rather than this
-    flight. Catches Starlink, Kuiper, OneWeb, Guowang and anything else where
-    the constellation name is also the mission name.
-    """
-    if is_placeholder(description, launch.get("name", "")):
-        return True
-
-    programs = launch.get("program") or []
-    if programs:
-        pname = (dig(programs[0], "name", default="") or "").strip().lower()
-        mname = (launch.get("name") or "").lower()
-        # Only for programmes that fly constantly. This used to fire on ANY
-        # name match, which quietly binned the mission brief for Artemis II,
-        # Shenzhou 22 and Gaofen 14: their names contain the programme name
-        # but they fly rarely and their descriptions are real. The signal
-        # that makes a blurb worthless is frequency, not naming.
-        # Match on significant words, not the whole string: the programme is
-        # "Project Kuiper" while the mission is "Kuiper Atlas 3", so a plain
-        # substring test misses it.
-        pwords = [w for w in pname.split() if len(w) > 3]
-        if pwords and any(w in mname for w in pwords):
-            if any(h in pname for h in HIGH_CADENCE_PROGRAMS):
-                return True
-
-    # A description that is basically the programme blurb adds nothing.
-    if programs:
-        pdesc = (dig(programs[0], "description", default="") or "").strip().lower()
-        if pdesc and pdesc[:60] and pdesc[:60] in description.lower():
-            return True
-
-    return False
+    return mission_brief_source(launch, description) is None
 
 
 # ============================================================
@@ -2277,7 +2313,7 @@ POOLS = {
 OG_B_FALLBACK = {"pre": [STATS, "fact"], "flight": [STATS, "fact"],
                  "done": [STATS, "fact"], "fail": [STATS, "fact"]}
 
-# Slot A cards that hold their place for the whole result window.
+# Slot A cards that hold their place while the mission is on screen.
 PINNED_A = ("brief", "outcome")
 
 
@@ -2331,8 +2367,8 @@ def build_slots(launch, mode, description, program_description, rocket_fact,
 
     Each slot takes from its stage's pool (POOLS) the cards with something
     to say, skipping any card already shown and any card from a family
-    already on screen. Slot A holds a brief or an outcome for the whole
-    result window; otherwise it rotates with the clock, as do slots B and C.
+    already on screen. Slot A holds a qualifying brief or a failure outcome;
+    otherwise it rotates with the clock, as do slots B and C.
     Crew, when there is one, holds slot B.
 
     exclude names cards a view already shows elsewhere: the X puts the
@@ -2343,8 +2379,7 @@ def build_slots(launch, mode, description, program_description, rocket_fact,
     """
     if brief_budget is None:
         brief_budget = LG_BRIEF_BUDGET if lg else BRIEF_BUDGET
-    brief = None if is_boilerplate(launch, description) else \
-        tidy_brief(description, brief_budget)
+    brief = tidy_brief(mission_brief_source(launch, description), brief_budget)
     # The label is free tense signal: it is always on screen and costs the
     # body no characters.
     resolved = is_resolved(launch)
@@ -2397,7 +2432,7 @@ def build_slots(launch, mode, description, program_description, rocket_fact,
         avail_a = [k for k in avail_a if FAMILY.get(k) != "stats"]
     if not avail_a:
         a = None
-    elif stage != "pre" and avail_a[0] in PINNED_A:
+    elif avail_a[0] in PINNED_A:
         a = avail_a[0]
     elif stage == "pre":
         # Inside SETTLE_HOURS and one step beyond, slot A holds its best card;

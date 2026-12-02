@@ -394,8 +394,8 @@ def process_launch_data(launch, mode_override=None, with_history=False, candidat
         if raw_agency and raw_agency != provider_raw:
             agency = normalize_org_name(raw_agency)
 
+    desc = dig(launch, "mission", "description", default="") or ""
     description = ""
-    desc = dig(launch, "mission", "description", default="")
     if not is_placeholder(desc, launch.get("name", "")):
         description = clip(one_line(desc), 600)
 
@@ -500,7 +500,9 @@ def process_launch_data(launch, mode_override=None, with_history=False, candidat
     slot_args = dict(history=history, fleet=fleet,
                      hours_until=hours_until, hours_since=hours_since,
                      docking=docking, pad_first_year=pad_first_year)
-    slot_a, slot_b = build_slots(launch, mode, description, program_description,
+    # Qualify the original description before clipping. A short payload
+    # detail or a sentence after program boilerplate can still make a brief.
+    slot_a, slot_b = build_slots(launch, mode, desc, program_description,
                                  rocket_fact, **slot_args)
 
     # --- full views: destination panel and footer ---
@@ -514,7 +516,7 @@ def process_launch_data(launch, mode_override=None, with_history=False, candidat
     # Among OG views only full has a footer. Keep the shared mashup pair
     # intact, and omit its docking story from the full view's own cards.
     og_exclude = ["docking"] if footer.get("footer_kind") == "docking" else []
-    og_a, og_b = build_slots(launch, mode, description, program_description,
+    og_a, og_b = build_slots(launch, mode, desc, program_description,
                                rocket_fact, exclude=og_exclude,
                                brief_budget=LG_BRIEF_BUDGET, **slot_args)
     lg_exclude = []
@@ -522,7 +524,7 @@ def process_launch_data(launch, mode_override=None, with_history=False, candidat
         lg_exclude.append("dest")
     if footer.get("footer_kind") == "docking":
         lg_exclude.append("docking")
-    lg_a, lg_b, lg_c = build_slots(launch, mode, description, program_description,
+    lg_a, lg_b, lg_c = build_slots(launch, mode, desc, program_description,
                                    rocket_fact, exclude=lg_exclude, lg=True,
                                    **slot_args)
 

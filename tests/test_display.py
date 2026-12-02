@@ -360,7 +360,7 @@ def check_slot_rules(rows):
                         f"{name} ({device}): trivia never takes slot A", slots[0])
                 if slots[0]["label"] in ("PAD HISTORY", "LAUNCH CADENCE"):
                     better = [x for x in (
-                        None if C.is_boilerplate(launch, desc) else C.tidy_brief(desc),
+                        C.tidy_brief(C.mission_brief_source(launch, desc)),
                         C.booster_card(launch, mode),
                         C.booster_career_card(launch, history, fleet),
                         C.record_card(launch, history, fleet),
@@ -386,9 +386,8 @@ def check_slot_rules(rows):
                     f"{name} (X): stats and trivia never sit above a card about the flight",
                     (b, c))
             f.check(b["text"] or not c["text"], f"{name} (X): no gap in slot B", (b, c))
-        brief = None if C.is_boilerplate(launch, desc) else C.tidy_brief(desc)
-        lg_brief = None if C.is_boilerplate(launch, desc) else \
-            C.tidy_brief(desc, C.LG_BRIEF_BUDGET)
+        brief = C.tidy_brief(C.mission_brief_source(launch, desc))
+        lg_brief = C.tidy_brief(C.mission_brief_source(launch, desc), C.LG_BRIEF_BUDGET)
         if brief and lg_brief:
             f.check(len(lg_brief) <= C.LG_BRIEF_BUDGET + 1,
                     f"{launch['name']}: X brief within its budget", len(lg_brief))
