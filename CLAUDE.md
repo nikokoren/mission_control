@@ -44,8 +44,8 @@ Data source is the Launch Library 2 API (`ll.thespacedevs.com`).
 
 ## How the display decides what to show
 
-Two independent layers, both **pure functions of the clock** - there is no
-stored state or rotation index anywhere.
+Launch selection and card selection remain **pure functions of the clock**.
+Trivia alone uses durable exposure history, described below.
 
 1. `choose_target()` in `update_launch.py` picks which launch owns the screen,
    from `hours_since` the previous launch and `hours_until` the next.
@@ -60,6 +60,35 @@ stored state or rotation index anywhere.
    there only as a fallback, crew holds slot B when there is a crew, and on the
    X stats and trivia sit in slot C. A brief or an outcome holds slot A after
    launch; everything else rotates with `rotation_step()`.
+
+## Trivia coverage
+
+`facts.fact_pools()` supplies a canonical family key, family facts, and the
+shared general bank. `FactRotation` in `scripts/fact_rotation.py` proposes a
+fact without changing history. `main()` passes that candidate into the current
+mission's card builder and records it only after successful payload writing
+(or when the existing payload already matches) and only if a DID YOU KNOW?
+slot actually contains it. Hidden cards and next-launch enrichment consume
+nothing.
+
+History is `boosters/_facts.json`, created on the first visible fact and
+committed by the existing launch-data workflow with `launch.json`. It must be
+retained across fresh workflow checkouts. Each pool exhausts its shuffled bag
+before a repeat, with a boundary-repeat guard and stable text-derived IDs.
+General facts share one bag across missions; family variants share their
+canonical family's bag. Family and general selections alternate where a
+family bank exists. Unknown families draw only from the general bank.
+
+A fact holds for two hours from its first publication, or until a new displayed
+mission receives a visible fact. Removed catalog entries are skipped; new
+entries join the unconsumed bag. Corrupt or unsupported history is preserved
+and logged, and mission generation falls back to the old stateless preview.
+`get_rocket_fact()` remains available for read-only previews and tests; it does
+not consume history. Coverage concerns emitted card data, not proof that a
+particular device/person viewed it.
+
+Run `python3 tests/test_copy.py` and `python3 tests/test_facts.py` alongside the
+existing card/display checks. Both are included in CI.
 
 ## Three states, not two
 

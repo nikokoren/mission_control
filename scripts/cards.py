@@ -159,10 +159,8 @@ def times(n):
 
 def card_seed(launch):
     """
-    The per-launch seed for `pick`. Deliberately the same expression
-    update_launch.py feeds get_rocket_fact, so a launch's wording and its
-    trivia are stable for exactly as long as each other: fixed for one
-    launch, different for the next.
+    Per-launch seed for wording variants. Trivia has its own persistent
+    decks so coverage survives a change of mission.
     """
     return str(launch.get("id") or launch.get("name") or "")
 
@@ -552,7 +550,7 @@ def cadence_card(launch):
         parts.append(pick(seed, "cadence-rate", [
             f"That is {rate}.",
             f"It works out to {rate}.",
-            f"Their year has run at {rate}.",
+            f"That averages {rate}.",
         ]))
 
     # Never on a flight we know was lost: the streak LL2 sends was counted
@@ -658,7 +656,7 @@ def outlook_card(launch, mode):
 
     status = dig(launch, "status", "abbrev", default="")
     if status == "TBC":
-        parts.append("The T-0 is unconfirmed.")
+        parts.append("Launch time is not confirmed yet.")
         strong = True
     elif status == "TBD":
         parts.append("No confirmed launch time yet.")
@@ -711,11 +709,11 @@ def outlook_card(launch, mode):
                 f"Forecasters call the weather {prob}% favorable.",
             ]))
         elif prob >= 50:
-            parts.append(f"Weather sits at {prob}% favorable.")
+            parts.append(f"Weather is {prob}% favorable.")
         else:
             parts.append(pick(seed, "outlook-wx", [
                 f"Weather is only {prob}% favorable.",
-                f"The forecast is against it at {prob}% favorable.",
+                f"Forecasters give a {prob}% chance of favorable weather.",
             ]))
 
     concerns = (launch.get("weather_concerns") or "").strip()
@@ -735,17 +733,17 @@ def outlook_card(launch, mode):
         we = _iso(launch.get("window_end"))
         if ws and we:
             mins = (we - ws).total_seconds() / 60.0
-            if mins <= 1:
-                parts.append("The window is instantaneous, so it goes on time or not at all.")
-            elif mins < 60:
-                # Sub-hour windows are common and were silently skipped by an
-                # earlier version of this rule, which only handled the two
-                # extremes. A 37 minute window is worth saying out loud.
-                parts.append(f"The window is only {int(round(mins))} minutes wide.")
-            else:
-                hours = mins / 60.0
-                shown = int(hours) if abs(hours - round(hours)) < 0.1 else round(hours, 1)
-                parts.append(f"There is a {shown}-hour window to work with.")
+            if mins == 0:
+                parts.append("The window is instantaneous. It must launch at the scheduled "
+                             "time or wait for another opportunity.")
+            elif 0 < mins < 1:
+                parts.append(f"The launch window lasts {plural(int(round(mins * 60)), 'second')}.")
+            elif mins >= 1:
+                hours, minutes = divmod(int(round(mins)), 60)
+                duration = " ".join([part for part in (
+                    plural(hours, "hour") if hours else "",
+                    plural(minutes, "minute") if minutes else "") if part])
+                parts.append(f"The launch window lasts {duration}.")
 
     if not parts or not strong:
         return None
@@ -1812,7 +1810,7 @@ def pad_card(launch, first_year=None):
     new_pad = first_year == launch_year
     if new_pad:
         total = None
-    since = f"since its first in {first_year}" if first_year else "since it opened"
+    since = f"since {first_year}" if first_year else "in its lifetime"
     lifetime = since if first_year else "in its lifetime"
 
     parts = []
@@ -1821,19 +1819,19 @@ def pad_card(launch, first_year=None):
         # The second variant differs by tense: "That is N launches this year"
         # only works once the launch has happened.
         parts.append(pick(seed, "pad-lead", [
-            f"{pad} has flown {total} launches {since}, {year} of them this year.",
+            f"{pad} has hosted {total} launches {since}, {year} of them this year.",
             f"That is {year} launches from {pad} this year, out of {total} {lifetime}."
             if resolved else
             f"{pad} is up to {year} launches this year, and {total} {since}.",
         ]))
     elif total and total > 1:
         parts.append(pick(seed, "pad-lead-total", [
-            f"{pad} has flown {total} launches {since}.",
+            f"{pad} has hosted {total} launches {since}.",
             f"{total} launches have left {pad} {since}.",
         ]))
     elif year and year > 1 and new_pad:
-        parts.append(f"That makes {year} launches from {pad} since it opened this year."
-                     if resolved else f"{pad} only opened this year and is up to {year} launches.")
+        parts.append(f"That was {pad}'s {ordinal(year)} launch in its first year."
+                     if resolved else f"This is {pad}'s first year of launches, with {year} so far.")
     elif year and year > 1:
         parts.append(f"That makes {year} launches from {pad} this year."
                      if resolved else f"{pad} is up to {year} launches this year.")
@@ -1863,20 +1861,20 @@ def pad_card(launch, first_year=None):
         days = None
     if days is not None and days < 45:
         if days == 0:
-            parts.append(f"It was flying something else {plural(hours, 'hour')} earlier.")
+            parts.append(f"Another launch left the pad {plural(hours, 'hour')} earlier.")
         elif days == 1:
             parts.append("Its previous launch was only a day earlier.")
         else:
             parts.append(pick(seed, "pad-turn", [
-                f"The pad had {plural(days, 'day')} to reset after the last one.",
+                f"The previous launch from this pad was {plural(days, 'day')} earlier.",
                 f"Its previous launch was {plural(days, 'day')} earlier.",
             ]))
     else:
         rate = rate_phrase(year, day_of_year(launch))
         if rate and year and year >= 5:
             parts.append(pick(seed, "pad-rate", [
-                f"At that rate the pad sees {rate}.",
-                f"It has been working at {rate}.",
+                f"The pad has averaged {rate} this year.",
+                f"That averages {rate} from this pad.",
             ]))
 
     return assemble(parts)
@@ -1899,7 +1897,7 @@ def booster_next_card(launch, history):
     best = int(round(min(gaps)))
     parts = [pick(card_seed(launch), "next-typical", [
         f"{serial} typically goes {typical} days between flights, "
-        f"with a best of {best}.",
+        f"with a fastest turnaround of {best} days.",
         f"{serial} usually turns around in about {typical} days, and has "
         f"done it in {best}.",
     ])]
@@ -2439,7 +2437,7 @@ def build_slots(launch, mode, description, program_description, rocket_fact,
 
     slot_a = slot(a) if a else {
         "label": "MISSION STATUS",
-        "text": "Specific details are currently classified or unavailable.",
+        "text": "Mission details are not yet available.",
     }
     if lg:
         return slot_a, slot(b), slot(c)

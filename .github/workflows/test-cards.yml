@@ -46,6 +46,12 @@ jobs:
       - name: Run the display checks
         run: python3 tests/test_display.py
 
+      - name: Check generated wording
+        run: python3 tests/test_copy.py
+
+      - name: Check persistent fact rotation
+        run: python3 tests/test_facts.py
+
       # The checks can say the prose is well formed; they cannot say it reads
       # well. Putting the whole corpus in the job summary means a reviewer can
       # judge a wording change from the pull request itself. Runs even when the

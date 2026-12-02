@@ -21,6 +21,7 @@ from cards import (build_slots, dig, short_pad, is_placeholder, lead_booster,
                    LG_BRIEF_BUDGET)
 from history import get_booster_history, get_fleet, get_docking, get_pad_first_year
 from facts import get_rocket_fact
+from fact_rotation import FactRotation
 
 # ============================================================
 # config
@@ -95,11 +96,9 @@ FRESH_HOURS = 4.0      # a result holds the screen at least this long
 QUIET_HOURS = 12.0      # if the next launch is further off than this, keep showing the result
 STALE_HOURS = 16.0     # but never show a result older than this
 
-# The fact pool is shuffled once per launch and stepped through one entry per
-# time bucket: stable between refreshes (no flicker, no commit every run), and
-# a launch that holds the screen for days works through its whole pool before
-# anything repeats.
-FACT_ROTATE_HOURS = 6
+# Stateless previews retain the old clock-based selector. Production main()
+# uses FactRotation with a two-hour hold and persistent, exposure-aware decks.
+PREVIEW_FACT_ROTATE_HOURS = 6
 
 
 # ============================================================
@@ -352,7 +351,7 @@ def location_string(launch):
     return f"{pad_name} @ {loc_name}, {country}" if country else f"{pad_name} @ {loc_name}"
 
 
-def process_launch_data(launch, mode_override=None, with_history=False, candidates=None):
+def process_launch_data(launch, mode_override=None, with_history=False, candidates=None, fact_override=None):
     if not launch:
         return None
 
@@ -432,10 +431,10 @@ def process_launch_data(launch, mode_override=None, with_history=False, candidat
     rocket_name = dig(launch, "rocket", "configuration", "name", default="Unknown Rocket")
     launch_name = launch.get("name") or rocket_name
 
-    fact_bucket = int(now.timestamp() // (FACT_ROTATE_HOURS * 3600))
+    fact_bucket = int(now.timestamp() // (PREVIEW_FACT_ROTATE_HOURS * 3600))
     fact_seed = str(launch.get("id") or launch_name)
     try:
-        rocket_fact = get_rocket_fact(rocket_name, fact_seed, fact_bucket)
+        rocket_fact = fact_override if fact_override is not None else get_rocket_fact(rocket_name, fact_seed, fact_bucket)
     except Exception as e:
         print(f"Warning: fact generation failed for {rocket_name}: {e}")
         rocket_fact = "Rockets are cool."
@@ -821,7 +820,27 @@ def main():
     candidates = [u for u in (upcoming_results or [])
                   if u is not target and not (target_id and u.get("id") == target_id)]
 
-    output = process_launch_data(target, mode, with_history=True, candidates=candidates)
+    # Proposing is read-only. Only a fact emitted in this mission's cards
+    # consumes its deck, after the payload is successfully written.
+    rotation, fact = None, None
+    try:
+        rotation = FactRotation()
+        fact = rotation.propose(dig(target, "rocket", "configuration", "name", default=""),
+                                str(target.get("id") or target.get("name") or ""),
+                                now.timestamp())
+    except (OSError, ValueError, TypeError) as error:
+        print(f"Warning: fact history unavailable; using stateless preview: {error}")
+        rotation = None
+
+    def publish_fact():
+        if rotation:
+            try:
+                rotation.publish(output)
+            except OSError as error:
+                print(f"Warning: could not retain fact history: {error}")
+
+    output = process_launch_data(target, mode, with_history=True, candidates=candidates,
+                                 fact_override=fact)
     if not output:
         print("Error: failed to process launch data")
         return 0
@@ -852,6 +871,7 @@ def main():
 
     if not needs_write(old, output):
         print("Only an off-screen countdown moved. Leaving launch.json alone.")
+        publish_fact()
         return 0
     if old is not None and strip_volatile(old) == strip_volatile(output):
         print("Only the countdown moved, but it is on screen so the display needs it.")
@@ -859,6 +879,7 @@ def main():
     print(f"Writing launch.json for {output['name']}...")
     with open("launch.json", "w") as f:
         json.dump(output, f, separators=(",", ":"))
+    publish_fact()
     print("Done.")
     return 0
 

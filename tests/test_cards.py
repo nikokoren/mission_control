@@ -499,10 +499,11 @@ def check_tense(fixtures):
 # pad_card picks between several phrasings, so matching whole sentences meant
 # the check quietly skipped whichever wording it had not been taught -- which
 # is how a contradiction slipped past it once already.
-PAD_YEAR = re.compile(r"(\d+) launches(?: from [^,.]+?)? this year|(\d+) of them this year")
+PAD_YEAR = re.compile(r"(\d+) launches(?: from [^,.]+?)? this year|(\d+) of them this year"
+                      r"|with (\d+) so far|(\d+)(?:st|nd|rd|th) launch in its first year")
 PAD_TOTAL = re.compile(r"(\d+)(?: launches)?(?: have left [^,.]+?)? "
-                       r"(?:since it opened|in its lifetime|since its first in \d{4})")
-PAD_FIRST = re.compile(r"since its first in (\d{4})")
+                       r"(?:since it opened|in its lifetime|since (?:its first in )?\d{4})")
+PAD_FIRST = re.compile(r"since (?:its first in )?(\d{4})")
 
 
 def pad_figures(text):
